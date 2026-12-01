@@ -73,8 +73,8 @@ function catalogue() {
     c('sg', 'tiktok', A.tiktok.sg, 'Conversion_ROI_Sales_{Y}_GMV-Max-Product', 'gmv', 260),
     c('sg', 'tiktok', A.tiktok.sg, 'Conversion_ROI_Sales_{Y}_LIVE-GMV-Max', 'gmv', 150),
     c('sg', 'google', A.google.sg, 'Conversion_CPA_Sales_{Y}_Search-Brand', 'brandsearch', 60),
-    c('sg', 'google', A.google.sg, 'Conversion_CPA_Sales_{Y}_Search-Generic', 'search', 170, { shift: { cvr: 0.6 } }),
-    c('sg', 'google', A.google.sg, 'Conversion_ROAS_Sales_{Y}_Shopping', 'shopping', 120),
+    c('sg', 'google', A.google.sg, 'Conversion_CPA_Sales_{Y}_Search-Generic', 'search', 170),
+    c('sg', 'google', A.google.sg, 'Conversion_ROAS_Sales_{Y}_Shopping', 'shopping', 120, { shift: { cvr: 0.6 } }),
     c('sg', 'google', A.google.sg, 'Consideration_CPV_Views_{Y}_YouTube', 'youtube', 70),
     c('sg', 'meta', A.cpasSG, 'Conversion_ROAS_Sales_{Y}_CPAS-Shopee', 'cpas', 230),
     c('sg', 'meta', A.cpasSG, 'Conversion_ROAS_Sales_{Y}_CPAS-Lazada', 'cpas', 160, { shift: { cvr: 0.66 } }),
@@ -428,11 +428,11 @@ function totals(c, start, end) {
   }
   return t;
 }
+// A rolling 30-day flight, about 60% through whatever day the demo runs, so
+// pacing and goals always look mid-flight (never "ends today")
 const monthFlight = () => {
-  const y = new Date(Date.parse(yesterday()));
-  const start = iso(Date.UTC(y.getUTCFullYear(), y.getUTCMonth(), 1));
-  const end = iso(Date.UTC(y.getUTCFullYear(), y.getUTCMonth() + 1, 0));
-  return { start, end };
+  const y = Date.parse(yesterday());
+  return { start: iso(y - 17 * DAY), end: iso(y + 12 * DAY) };
 };
 const daysBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / DAY) + 1;
 const modelOf = name => (name.match(/_(CPLV|CPM|CPV|CPA|ROAS|ROI|CPC)_/) || [])[1] || '';
@@ -459,7 +459,9 @@ function pacingTab(commerce) {
     const t = totals(c, start, pd);
     const time = elapsed / total;
     // Budget so pacing lands on track, over or under (a mix, as in real life)
-    const factor = (pick < 0.5 ? 1 + (pick - 0.25) * 0.24 : pick < 0.72 ? 0.74 : pick < 0.9 ? 1.42 : 1.75) * jitter(`${c.name}|pace2`, 0.07);
+    // Overall pacing = 1 / factor: a spread of on track (93 to 108%), over (115 to 150%) and under (45 to 84%)
+    const overall = pick < 0.45 ? 0.93 + pick * 0.33 : pick < 0.7 ? 1.15 + (pick - 0.45) * 1.4 : 0.45 + (pick - 0.7) * 1.3;
+    const factor = 1 / overall;
     const budget = (t.spend / Math.max(time, 0.01)) * factor;
     const spendPace = budget > 0 ? t.spend / budget : 0;
     const status = c.status === 'paused' ? 'Paused' : 'LIVE';

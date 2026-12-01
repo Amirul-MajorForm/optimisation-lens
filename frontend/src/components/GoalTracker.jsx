@@ -168,7 +168,7 @@ export default function GoalTracker({ theme, darkMode, goals, loading, error, pr
   const hidden = hiddenRows?.length ? hiddenRows : null;
   const hiddenNote = hidden && (
     <div style={{ fontSize: 12.5, color: darkMode ? '#fcd34d' : '#92400e', background: darkMode ? 'rgba(252,211,77,0.08)' : '#fffbeb', border: `1px solid ${darkMode ? 'rgba(252,211,77,0.25)' : '#fde68a'}`, borderRadius: 8, padding: '8px 12px', marginBottom: 12, lineHeight: 1.5 }}>
-      Row{hidden.length > 1 || hidden[0].includes('–') ? 's' : ''} {hidden.join(', ')} of the "Pacing - OS Brand" goals sheet {hidden.length > 1 || hidden[0].includes('–') ? 'are' : 'is'} hidden (usually a filter in Google Sheets), so {hidden.length > 1 || hidden[0].includes('–') ? 'their' : 'its'} goals can't be read. Turn the filter off (Data → Remove filter), or use Data → Filter views, which doesn't hide rows for everyone.
+      Row{hidden.length > 1 || hidden[0].includes('–') ? 's' : ''} {hidden.join(', ')} of the goals sheet {hidden.length > 1 || hidden[0].includes('–') ? 'are' : 'is'} hidden (usually a filter in Google Sheets), so {hidden.length > 1 || hidden[0].includes('–') ? 'their' : 'its'} goals can't be read. Turn the filter off (Data → Remove filter), or use Data → Filter views, which doesn't hide rows for everyone.
     </div>
   );
 

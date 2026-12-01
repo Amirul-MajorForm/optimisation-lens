@@ -379,7 +379,7 @@ function Summary({ terms, totals, currency, theme, dark, onWasted }) {
         <div style={{ fontSize: 13, color: theme.textSecondary, lineHeight: 1.45 }}>
           <b style={{ fontSize: 17, color: theme.textPrimary, fontFamily: "'Space Grotesk', sans-serif" }}>{fmt(wasted, 'currency', currency)}</b>
           {' '}({Math.round(share * 100)}% of spend) on {zero.length} search term{zero.length === 1 ? '' : 's'} with no conversions.
-          {actionable.length > 0 && <> {fmt(actSpend, 'currency', currency)} of it on {actionable.length} term{actionable.length === 1 ? '' : 's'} with enough data to negate <span style={{ color: red, fontWeight: 600 }}>→ review</span></>}
+          {actionable.length > 0 && <> {actionable.length === zero.length ? `All ${zero.length === 1 ? 'has' : 'have'} enough data to negate` : `${fmt(actSpend, 'currency', currency)} of it on ${actionable.length} term${actionable.length === 1 ? '' : 's'} with enough data to negate`} <span style={{ color: red, fontWeight: 600 }}>→ review</span></>}
         </div>
       </button>
     </div>

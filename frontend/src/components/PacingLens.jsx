@@ -171,7 +171,7 @@ export default function PacingLens({ state, links, theme, darkMode, mobile }) {
   return (
     <div>
       <div style={{ fontSize: 12, color: theme.textMuted, marginBottom: 10 }}>
-        From the MajorPace sheet ({(data.tabs || []).length > 1 ? 'Pacing - OS Brand + Pacing - OS Ecomm' : 'Pacing tab'}) · spend as of <b style={{ color: theme.textSecondary }}>{day(asOf)}</b> ·
+        From the MajorPace sheet ({(data.tabs || []).length > 1 ? `${data.tabs.join(' + ')} pacing tabs` : 'Pacing tab'}) · spend as of <b style={{ color: theme.textSecondary }}>{day(asOf)}</b> ·
         on track = spend within {Math.round(data.onTrack.low * 100)}–{Math.round(data.onTrack.high * 100)}% of where the flight says it should be ·
         the dark tick on each bar marks where spend should be today
       </div>
