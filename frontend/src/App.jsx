@@ -436,6 +436,21 @@ function Dashboard({ client: clientId, onClientChange, darkMode, setDarkMode, in
                   {shownError}
                 </div>
               )}
+              {/* A platform that did not load this time (the rest of the page is fine) */}
+              {!shownError && (activeTab === 'brand' || activeTab === 'commerce') && data?.notes?.length > 0 && (
+                <div role="status" data-load-notes style={{
+                  background: darkMode ? 'rgba(251,191,36,0.12)' : '#fef3c7',
+                  color: darkMode ? '#fbbf24' : '#92400e',
+                  border: `1px solid ${darkMode ? 'rgba(251,191,36,0.35)' : '#fde68a'}`,
+                  padding: '10px 16px', borderRadius: 10, marginBottom: 20, fontSize: 13.5, lineHeight: 1.5,
+                }}>
+                  <b>{data.notes.map(n => n.split(':')[0]).join(' and ')} didn't load this time.</b>{' '}
+                  {/temporarily unavailable/i.test(data.notes.join(' '))
+                    ? "Two Minute Reports couldn't reach the ad platform just now."
+                    : 'Two Minute Reports took too long to respond.'}{' '}
+                  The rest of the page is up to date. Try Refresh in a minute.
+                </div>
+              )}
 
               {activeTab === 'brand' && (
                 <>

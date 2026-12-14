@@ -6,12 +6,21 @@ const withClient = url => `${url}${url.includes('?') ? '&' : '?'}client=${encode
 
 const apiFetch = (url, opts) => fetch(url, opts);
 
+// Plain-language messages for errors that come without one (e.g. the host
+// cutting off a request that waited too long on Two Minute Reports)
+function httpMessage(status) {
+  if (status === 502 || status === 503 || status === 504) {
+    return 'The data took too long to arrive from Two Minute Reports, so the request was cut off. Try Refresh in a minute; if it keeps happening, the ad platforms may be slow to respond right now.';
+  }
+  return `Something went wrong loading this data (error ${status}). Try Refresh.`;
+}
+
 // Welcome page: top pacing flags / performance flags across every client
 export async function fetchFlags(signal, kind = 'pacing', demo = false) {
   const res = await apiFetch(`${kind === 'performance' ? '/api/flags/performance' : '/api/flags'}${demo ? '?demo=1' : ''}`, { signal });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.error || `HTTP ${res.status}`);
+    throw new Error(body.error || httpMessage(res.status));
   }
   return res.json();
 }
@@ -25,7 +34,7 @@ async function getJSON(path, { dateRange, startDate, endDate }, signal, extra = 
   const res = await apiFetch(withClient(`${path}?${params}`), { signal });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.error || `HTTP ${res.status}`);
+    throw new Error(body.error || httpMessage(res.status));
   }
   return res.json();
 }
@@ -72,7 +81,7 @@ export async function fetchCommerceMonthly(signal) {
   const res = await apiFetch(withClient('/api/commerce/monthly'), { signal });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.error || `HTTP ${res.status}`);
+    throw new Error(body.error || httpMessage(res.status));
   }
   return res.json();
 }
@@ -82,7 +91,7 @@ export async function fetchSales(market, signal) {
   const res = await apiFetch(withClient(`/api/sales?market=${encodeURIComponent(market)}`), { signal });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.error || `HTTP ${res.status}`);
+    throw new Error(body.error || httpMessage(res.status));
   }
   return res.json();
 }

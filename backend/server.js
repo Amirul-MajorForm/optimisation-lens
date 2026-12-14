@@ -38,7 +38,9 @@ async function cached(key, fetchFn, ttl = CACHE_TTL) {
   dashCache.set(key, { ts: Date.now(), promise, data: null });
   try {
     const data = await promise;
-    dashCache.set(key, { ts: Date.now(), data, promise: null, ttl });
+    // Something did not load this time (data.notes): keep it a minute only, so a refresh retries
+    const keep = Array.isArray(data?.notes) && data.notes.length ? Math.min(ttl, 60 * 1000) : ttl;
+    dashCache.set(key, { ts: Date.now(), data, promise: null, ttl: keep });
     return data;
   } catch (err) {
     dashCache.delete(key);
@@ -304,12 +306,29 @@ async function applyMetaResultsConversion(raw, range, opts = {}) {
 // without another TMR request.
 // Brand data for one date range (3 TMR requests, cached and shared by
 // /api/dashboard and /api/goals).
+const BRAND_PLATFORM_TIMEOUT = Number(process.env.BRAND_PLATFORM_TIMEOUT_MS) || 90 * 1000;
 function fetchBrand(dateRangeObj, ttl = CACHE_TTL) {
   return cached(`brand_${dateRangeObj.startDate}_${dateRangeObj.endDate}`, async () => {
-    // 3 requests total — one per platform, all markets combined (queued in tmr.js)
-    const ttRaw     = await makeQuery(ALL_ACCOUNTS.tiktok, TIKTOK_METRICS, dateRangeObj);
-    const metaRaw   = await applyMetaResultsConversion(await makeQuery(ALL_ACCOUNTS.meta, META_METRICS, dateRangeObj), dateRangeObj);
-    const googleRaw = await applyGoogleConversionAction(await makeQuery(ALL_ACCOUNTS.google, GOOGLE_METRICS, dateRangeObj), dateRangeObj);
+    // 3 requests total — one per platform, all markets combined (queued in tmr.js).
+    // Each platform loads on its own with a time limit: if one fails (e.g. Meta's
+    // connection at TMR is down) the others still show, with a note, instead of
+    // the whole page waiting and then failing.
+    const notes = [];
+    // (each platform's answer is cached on its own, so one that arrives after the
+    // time limit is still there, instantly, on the next refresh)
+    const range = `${dateRangeObj.startDate}_${dateRangeObj.endDate}`;
+    const load = (label, fn) => withTimeout(cached(`brandraw_${label}_${range}`, fn, ttl), BRAND_PLATFORM_TIMEOUT, label)
+      .catch(err => { notes.push(`${label}: ${err.message}`); console.error('[brand]', label, err.message); return { data: [] }; });
+    const [ttRaw, metaRaw, googleRaw] = await Promise.all([
+      load('TikTok', () => makeQuery(ALL_ACCOUNTS.tiktok, TIKTOK_METRICS, dateRangeObj)),
+      load('Meta', async () => applyMetaResultsConversion(await makeQuery(ALL_ACCOUNTS.meta, META_METRICS, dateRangeObj), dateRangeObj)),
+      load('Google', async () => applyGoogleConversionAction(await makeQuery(ALL_ACCOUNTS.google, GOOGLE_METRICS, dateRangeObj), dateRangeObj)),
+    ]);
+    const failed = notes.length;
+    const has = p => (ALL_ACCOUNTS[p] || []).length > 0;
+    if (failed && failed >= ['tiktok', 'meta', 'google'].filter(has).length) {
+      throw new Error(`Two Minute Reports did not return data for any platform. ${notes.join(' · ')}`);
+    }
 
     // Split each platform's rows into per-market buckets
     const split = { tiktok: splitByMarket(ttRaw), meta: splitByMarket(metaRaw), google: splitByMarket(googleRaw) };
@@ -327,7 +346,7 @@ function fetchBrand(dateRangeObj, ttl = CACHE_TTL) {
       })
     );
 
-    return { markets, dateRange: dateRangeObj };
+    return { markets, dateRange: dateRangeObj, notes };
   }, ttl);
 }
 
@@ -905,6 +924,9 @@ app.get('/api/flags/performance', async (req, res) => {
         try {
           const [a, b] = await Promise.all([fetchBrand(cur, PERF_FLAG_TTL), fetchBrand(prev, PERF_FLAG_TTL)]);
           flags.push(...performanceFlags(client, a, b));
+          // A platform missing in either week: show what we have, but don't keep it for the day
+          const missing = [...new Set([...(a.notes || []), ...(b.notes || [])].map(n => n.split(':')[0]))];
+          if (missing.length) notes.push(`${client.name}: ${missing.join(', ')} not loaded`);
         } catch (err) { notes.push(`${client.name}: ${err.message}`); console.error('[performance flags]', client.id, err.message); }
       })));
       // A client that failed is not cached as "no alerts": try again next time

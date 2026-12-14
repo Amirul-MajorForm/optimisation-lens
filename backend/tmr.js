@@ -49,9 +49,9 @@ export function getDateRange(days) {
   return { startDate: start.toISOString().slice(0, 10), endDate: end.toISOString().slice(0, 10) };
 }
 
-// All TMR requests (any user) go through one queue so they never run
-// concurrently, start at least TMR_GAP_MS apart, and stay under TMR's run-query
-// limit of 15 requests per minute (avoids 429s).
+// All TMR requests (any user) go through one queue: at most TMR_LANES run at
+// once, they start at least TMR_GAP_MS apart, and stay under TMR's run-query
+// per-minute limit (avoids 429s).
 //
 // The queue is prioritised so what a user just clicked is never stuck behind
 // background work:
@@ -64,7 +64,6 @@ const TMR_GAP_MS = 1500;
 const TMR_MAX_PER_MIN = 14;
 const pending = [];
 let seq = 0;
-let busy = false;
 let lastStart = 0;
 const recentStarts = [];
 
@@ -79,15 +78,22 @@ export function queryTMR(apiKey, teamId, body, { priority = PRIORITY.normal } = 
 // whole TMR allowance, so there is always room for what a user just clicked.
 const LIMIT_BY_PRIORITY = { 0: TMR_MAX_PER_MIN, 1: 12, 2: 9 };
 
+// Up to TMR_LANES requests run at once, so one slow or hanging query (e.g. a
+// platform timing out at TMR for 60s) can't hold up every other request. The
+// per-minute budget and the gap between starts still apply across all lanes.
+const TMR_LANES = Number(process.env.TMR_CONCURRENCY) || 2;
+let running = 0;
+let picking = false;
 async function pump() {
-  if (busy || !pending.length) return;
-  busy = true;
+  if (picking || running >= TMR_LANES || !pending.length) return;
+  picking = true;
+  let job = null;
   try {
-    let job = null;
     while (!job) {
       const gap = lastStart + TMR_GAP_MS - Date.now();
       if (gap > 0) await new Promise(r => setTimeout(r, gap));
       while (recentStarts.length && Date.now() - recentStarts[0] > 60000) recentStarts.shift();
+      if (!pending.length) return;
       // Most urgent job that still fits its per-minute budget
       pending.sort((x, y) => x.priority - y.priority || x.seq - y.seq);
       const idx = pending.findIndex(j => recentStarts.length < (LIMIT_BY_PRIORITY[j.priority] ?? TMR_MAX_PER_MIN));
@@ -99,11 +105,26 @@ async function pump() {
     }
     lastStart = Date.now();
     recentStarts.push(lastStart);
-    if (pending.length) console.log(`[TMR] queue: ${pending.length} waiting (running priority ${job.priority}, ${recentStarts.length} used this minute)`);
-    try { job.resolve(await queryTMRDirect(job.apiKey, job.teamId, job.body)); }
-    catch (err) { job.reject(err); }
+    running++;
+    if (pending.length) console.log(`[TMR] queue: ${pending.length} waiting (running priority ${job.priority}, ${running} in flight, ${recentStarts.length} used this minute)`);
   } finally {
-    busy = false;
+    picking = false;
+  }
+  runJob(job);
+  pump(); // fill the other lane
+}
+
+async function runJob(job) {
+  try { job.resolve(await queryTMRDirect(job.apiKey, job.teamId, job.body)); }
+  catch (err) {
+    // The ad platform's connection at TMR is briefly down ("try again shortly"):
+    // retry once, 8s later, without holding a lane meanwhile
+    if (err.status === 503 && !job.retried) {
+      console.warn('[TMR] 503 provider unavailable, retrying once in 8s');
+      setTimeout(() => { pending.push({ ...job, retried: true, seq: seq++ }); pump(); }, PROVIDER_RETRY_MS);
+    } else job.reject(err);
+  } finally {
+    running--;
     pump();
   }
 }
@@ -111,6 +132,7 @@ async function pump() {
 // TMR stops a query after ~60s (HTTP 504); give up slightly later so a stalled
 // connection can never block the request queue (and the cache) indefinitely.
 const TMR_TIMEOUT_MS = Number(process.env.TMR_TIMEOUT_MS) || 75000;
+const PROVIDER_RETRY_MS = 8000;
 
 async function queryTMRDirect(apiKey, teamId, body, attempt = 0) {
   const t0 = Date.now();
@@ -141,12 +163,15 @@ async function queryTMRDirect(apiKey, teamId, body, attempt = 0) {
   }
   if (!res.ok) {
     const text = await res.text().catch(() => '');
-    console.error(`[TMR] ${res.status}:`, text.slice(0, 600));
+    console.error(`[TMR] ${res.status}:`, text.slice(0, 300));
+
     let msg = `TMR API ${res.status}`;
     try { const e = JSON.parse(text); msg = e.error?.message || e.message || msg; } catch {}
     const e = new Error(res.status === 504
       ? 'Two Minute Reports timed out on this query (504) — try a shorter date range'
-      : msg);
+      : res.status === 503
+        ? "Two Minute Reports couldn't reach this ad platform just now (its connection was temporarily unavailable)"
+        : msg);
     e.status = res.status;
     throw e;
   }
