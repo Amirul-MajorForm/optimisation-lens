@@ -464,6 +464,7 @@ function Dashboard({ client: clientId, onClientChange, darkMode, setDarkMode, in
                     previousError={goals?.data?.previousError}
                     hiddenRows={goals?.data?.hiddenRows}
                     marketName={marketName}
+                    rangeLabel={dateLabel}
                     trendLoaded={goals?.params === fetchParams && !!goals.data?.trendLoaded}
                   />
                   <CampaignTable theme={theme} data={marketData} loading={loading} onTrend={setTrendTarget} />
